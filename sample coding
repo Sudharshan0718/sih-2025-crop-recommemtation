@@ -1,0 +1,176 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <windows.h> // for Sleep on Windows
+
+// Converted from Python: simple interactive AI Crop Advisor
+
+const char *languages[] = {"English", "Hindi", "Telugu", "Tamil"};
+#define LANG_COUNT 4
+
+const char *states[] = {
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh",
+    "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand",
+    "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur",
+    "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
+    "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura",
+    "Uttar Pradesh", "Uttarakhand", "West Bengal"
+};
+#define STATE_COUNT 28
+
+// District lists only for some states (indices matched to `states` array)
+const char *tn_districts[] = {"Chennai", "Coimbatore", "Madurai", "Salem", "Tiruchirappalli", "Tirunelveli", "Vellore", "Erode"};
+const char *karnataka_districts[] = {"Bangalore", "Mysore", "Hubli-Dharwad", "Mangalore", "Belgaum", "Gulbarga", "Bellary", "Bijapur"};
+const char *maharashtra_districts[] = {"Mumbai", "Pune", "Nagpur", "Nashik", "Aurangabad", "Solapur", "Amravati", "Kolhapur"};
+const char *gujarat_districts[] = {"Ahmedabad", "Surat", "Vadodara", "Rajkot", "Bhavnagar", "Jamnagar", "Gandhinagar", "Anand"};
+const char *punjab_districts[] = {"Ludhiana", "Amritsar", "Jalandhar", "Patiala", "Bathinda", "Mohali", "Ferozepur", "Gurdaspur"};
+
+const char **district_lists[STATE_COUNT];
+int district_counts[STATE_COUNT];
+
+const char *soil_names[6][4] = {
+    {"Alluvial Soil", "Jalodh Mitti", "Ondru Matti", "Vandal Mann"},
+    {"Black Cotton Soil (Kali Man)", "Kali Mitti (Kali Man)", "Nalla Matti (Kali Man)", "Karuppu Mann (Kali Man)"},
+    {"Red Soil", "Lal Mitti", "Erra Matti", "Sivappu Mann"},
+    {"Laterite Soil", "Laterite Mitti", "Laterite Matti", "Laterite Mann"},
+    {"Desert Soil", "Registani Mitti", "Edari Matti", "Palaivanam Mann"},
+    {"Mountain Soil", "Parvatiya Mitti", "Parvat Matti", "Malai Mann"}
+};
+
+const char *season_names[3][4] = {
+    {"Kharif (Monsoon - June to October)", "Kharif (Mansoon - June se October)", "Kharif (Varshakalam - June nundi October)", "Kharif (Mazhaikkalam - June mudhal October)"},
+    {"Rabi (Winter - November to April)", "Rabi (Sardi - November se April)", "Rabi (Chalikalam - November nundi April)", "Rabi (Kulirkalam - November mudhal April)"},
+    {"Zaid (Summer - April to June)", "Zaid (Garmi - April se June)", "Zaid (Vesavi - April nundi June)", "Zaid (Kodaikalam - April mudhal June)"}
+};
+
+// Minimal crop database: only (season=0, soil=0) provided as in original
+const char *crops_kharif_alluvial[] = {"Rice", "Cotton", "Sugarcane", "Maize", "Pulses"};
+
+const char *tips_kharif[] = {"Ensure good drainage during monsoon", "Use disease-resistant varieties", "Monitor pest attacks regularly"};
+const char *tips_rabi[] = {"Prepare seedbed well", "Apply organic manure", "Irrigate at proper intervals"};
+const char *tips_zaid[] = {"Provide adequate irrigation", "Use mulching to conserve moisture", "Protect from heat stress"};
+
+// Utility: clear stdin leftover
+void clear_input_buffer(void) {
+    int c;
+    while ((c = getchar()) != '\n' && c != EOF) {}
+}
+
+int select_from_list(const char **options, int n, const char *prompt) {
+    int choice = -1;
+    while (1) {
+        printf("%s\n", prompt);
+        for (int i = 0; i < n; ++i) {
+            printf("%d. %s\n", i + 1, options[i]);
+        }
+        printf("Enter your choice (1-%d): ", n);
+        if (scanf("%d", &choice) != 1) {
+            printf("Invalid input, try again.\n");
+            clear_input_buffer();
+            continue;
+        }
+        clear_input_buffer();
+        if (choice >= 1 && choice <= n) return choice - 1;
+        printf("Invalid choice, try again.\n");
+    }
+}
+
+struct Recommendation {
+    const char **crops;
+    int num_crops;
+    int confidence;
+    const char **tips;
+    int num_tips;
+};
+
+struct Recommendation generate_recommendations(int season, int soil) {
+    struct Recommendation r;
+    if (season == 0 && soil == 0) {
+        r.crops = crops_kharif_alluvial;
+        r.num_crops = sizeof(crops_kharif_alluvial) / sizeof(crops_kharif_alluvial[0]);
+    } else {
+        static const char *no_data[] = {"No data available"};
+        r.crops = no_data;
+        r.num_crops = 1;
+    }
+    r.confidence = (rand() % (100 - 85 + 1)) + 85; // 85..100
+
+    if (season == 0) {
+        r.tips = tips_kharif;
+        r.num_tips = sizeof(tips_kharif) / sizeof(tips_kharif[0]);
+    } else if (season == 1) {
+        r.tips = tips_rabi;
+        r.num_tips = sizeof(tips_rabi) / sizeof(tips_rabi[0]);
+    } else {
+        r.tips = tips_zaid;
+        r.num_tips = sizeof(tips_zaid) / sizeof(tips_zaid[0]);
+    }
+    return r;
+}
+
+int main(void) {
+    // initialize district mapping
+    for (int i = 0; i < STATE_COUNT; ++i) {
+        district_lists[i] = NULL;
+        district_counts[i] = 0;
+    }
+    district_lists[22] = tn_districts; district_counts[22] = sizeof(tn_districts)/sizeof(tn_districts[0]); // Tamil Nadu index 22
+    district_lists[10] = karnataka_districts; district_counts[10] = sizeof(karnataka_districts)/sizeof(karnataka_districts[0]); // Karnataka index 10
+    district_lists[13] = maharashtra_districts; district_counts[13] = sizeof(maharashtra_districts)/sizeof(maharashtra_districts[0]); // Maharashtra index 13
+    district_lists[6] = gujarat_districts; district_counts[6] = sizeof(gujarat_districts)/sizeof(gujarat_districts[0]); // Gujarat index 6
+    district_lists[19] = punjab_districts; district_counts[19] = sizeof(punjab_districts)/sizeof(punjab_districts[0]); // Punjab index 19
+
+    srand((unsigned int)time(NULL));
+
+    printf("\n🌾 AI CROP ADVISOR 🌾\n\n");
+
+    int lang = select_from_list(languages, LANG_COUNT, "Select language:");
+    int state_idx = select_from_list(states, STATE_COUNT, "Select your state:");
+    const char *state_name = states[state_idx];
+    const char *district_name = NULL;
+
+    if (district_lists[state_idx] != NULL && district_counts[state_idx] > 0) {
+        int d = select_from_list(district_lists[state_idx], district_counts[state_idx], "Select your district:");
+        district_name = district_lists[state_idx][d];
+    } else {
+        district_name = "General District";
+    }
+
+    // Prepare soil options for selected language
+    const char *soil_options[6];
+    for (int i = 0; i < 6; ++i) soil_options[i] = soil_names[i][lang];
+    int soil = select_from_list(soil_options, 6, "Select soil type:");
+
+    // Prepare season options for selected language
+    const char *season_options[3];
+    for (int i = 0; i < 3; ++i) season_options[i] = season_names[i][lang];
+    int season = select_from_list(season_options, 3, "Select season:");
+
+    printf("\nGenerating AI recommendations");
+    for (int i = 0; i < 5; ++i) {
+        printf(".");
+        fflush(stdout);
+        Sleep(500);
+    }
+    printf("\n\n");
+
+    struct Recommendation rec = generate_recommendations(season, soil);
+
+    printf("\n AI CROP RECOMMENDATIONS \n");
+    printf("Location: %s, %s\n", district_name, state_name);
+    printf("Soil Type: %s\n", soil_names[soil][lang]);
+    printf("Season: %s\n", season_names[season][lang]);
+    printf("AI Confidence: %d%%\n", rec.confidence);
+    printf("\nRecommended Crops:\n");
+    for (int i = 0; i < rec.num_crops; ++i) {
+        printf(" %d. %s\n", i + 1, rec.crops[i]);
+    }
+    printf("\nSmart Farming Tips:\n");
+    for (int i = 0; i < rec.num_tips; ++i) {
+        printf(" • %s\n", rec.tips[i]);
+    }
+
+    printf("\nThank you for using AI Crop Advisor! Happy Farming! 🌾\n");
+    return 0;
+}
